@@ -1,0 +1,80 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rocm-bench-toolkit"
+version = "0.1.0"
+description = "Zero-config LLM benchmarking on AMD GPUs with ROCm. Auto-detect MI300X/MI250/Radeon, CUDA & CPU fallback."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [
+    { name = "denisofyan", email = "denisofyan@users.noreply.github.com" },
+]
+keywords = [
+    "rocm", "amd", "gpu", "llm", "benchmark", "pytorch",
+    "mi300x", "ai-infrastructure", "deep-learning", "inference",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: GPU",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Benchmark",
+]
+dependencies = [
+    "click>=8.1",
+    "rich>=13.0",
+    "psutil>=5.9",
+    "py-cpuinfo>=9.0",
+    "tabulate>=0.9",
+]
+
+[project.optional-dependencies]
+# Torch is optional at install time so that the CLI's `detect` subcommand
+# can run on a vanilla machine. Install torch separately with the correct
+# index URL for your ROCm / CUDA / CPU backend (see requirements.txt).
+torch = ["torch>=2.1", "transformers>=4.40"]
+dev = ["pytest>=8.0", "ruff>=0.5", "build>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/denisofyan/rocm-bench-toolkit"
+Repository = "https://github.com/denisofyan/rocm-bench-toolkit"
+Issues = "https://github.com/denisofyan/rocm-bench-toolkit/issues"
+Documentation = "https://github.com/denisofyan/rocm-bench-toolkit#readme"
+
+[project.scripts]
+rocm-bench = "rocm_bench.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rocm_bench = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = [
+    "E501",   # long lines tolerated; many are docstrings / tables
+    "SIM105", # explicit try/except/pass reads better than contextlib.suppress in detect code
+    "SIM102", # nested ifs are intentionally readable in the version-detection paths
+]
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+addopts = "-ra -q"
+testpaths = ["tests"]
+pythonpath = ["src"]

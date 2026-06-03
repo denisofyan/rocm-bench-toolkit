@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: lint + test (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install non-torch dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # We deliberately skip torch in CI:
+          #   * the GitHub-hosted runners have no GPU.
+          #   * the CPU-only torch wheel is ~200 MB and slows CI without value.
+          # The CLI falls back to a mock benchmark when torch is missing,
+          # exactly the path we want to exercise here.
+          pip install click rich psutil py-cpuinfo tabulate pytest ruff
+          pip install -e . --no-deps
+
+      - name: Ruff lint
+        run: ruff check src tests
+
+      - name: Run pytest
+        run: pytest -ra

@@ -1,0 +1,158 @@
+"""Report rendering for rocm-bench-toolkit.
+
+The CLI emits two formats:
+
+* **JSON** — machine-readable; ideal for CI artifacts.
+* **Markdown** — paste-into-GitHub-issue friendly; renders cleanly on
+  GitHub, GitLab, and most static-site generators.
+
+Both renderers accept a generic ``payload`` dict that is the union of
+:class:`~rocm_bench.detect.DetectionResult` and
+:class:`~rocm_bench.benchmark.BenchmarkResult` fields, plus an optional
+``profile`` sub-dict.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+from tabulate import tabulate
+
+
+def build_payload(
+    detection: dict[str, Any] | None = None,
+    benchmark: dict[str, Any] | None = None,
+    profile: dict[str, Any] | None = None,
+    *,
+    tool_version: str | None = None,
+) -> dict[str, Any]:
+    """Combine detection / benchmark / profile dicts into a single report payload.
+
+    Adds an ISO-8601 ``generated_at`` timestamp so downstream comparisons
+    have a stable key.
+    """
+    return {
+        "tool": "rocm-bench-toolkit",
+        "tool_version": tool_version,
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "detection": detection or {},
+        "benchmark": benchmark,
+        "profile": profile,
+    }
+
+
+def render_json(payload: dict[str, Any], *, indent: int = 2) -> str:
+    """Render *payload* as pretty-printed JSON."""
+    return json.dumps(payload, indent=indent, sort_keys=True, default=str)
+
+
+def _render_detection_md(det: dict[str, Any]) -> str:
+    if not det:
+        return ""
+    rows = [
+        ("Backend", det.get("backend", "?")),
+        ("Backend version", det.get("backend_version") or "—"),
+        ("Torch installed", "yes" if det.get("torch_available") else "no"),
+        ("Torch version", det.get("torch_version") or "—"),
+        ("CPU", det.get("cpu_brand") or "—"),
+        ("CPU cores (phys/log)", f"{det.get('cpu_cores_physical')}/{det.get('cpu_cores_logical')}"),
+        ("System RAM (GB)", det.get("system_ram_gb") or "—"),
+    ]
+    out = ["## Environment", "", tabulate(rows, headers=["Field", "Value"], tablefmt="github"), ""]
+    gpus = det.get("gpus") or []
+    if gpus:
+        out.append("### Detected GPUs")
+        out.append("")
+        gpu_rows = [
+            [
+                g.get("index"),
+                g.get("name"),
+                g.get("memory_total_mb") or "—",
+                g.get("driver_version") or "—",
+            ]
+            for g in gpus
+        ]
+        out.append(tabulate(gpu_rows, headers=["#", "Name", "VRAM (MB)", "Driver"], tablefmt="github"))
+        out.append("")
+    if det.get("notes"):
+        out.append("**Notes:**")
+        out.extend(f"- {n}" for n in det["notes"])
+        out.append("")
+    return "\n".join(out)
+
+
+def _render_benchmark_md(bench: dict[str, Any]) -> str:
+    if not bench:
+        return ""
+    rows = [
+        ("Preset", bench.get("preset")),
+        ("Model", bench.get("model_repo")),
+        ("Backend / device", f"{bench.get('backend')} / {bench.get('device')}"),
+        ("dtype", bench.get("dtype")),
+        ("Prompt tokens", bench.get("prompt_tokens")),
+        ("Max new tokens", bench.get("max_new_tokens")),
+        ("Iterations", bench.get("iterations")),
+        ("Tokens / sec", bench.get("tokens_per_second")),
+        ("Latency p50 (ms)", bench.get("latency_ms_p50")),
+        ("Latency p95 (ms)", bench.get("latency_ms_p95")),
+        ("Latency p99 (ms)", bench.get("latency_ms_p99")),
+        ("TTFT mean (ms)", bench.get("ttft_ms_mean")),
+        ("Mock fallback used", "yes" if bench.get("used_mock") else "no"),
+    ]
+    out = ["## Benchmark", "", tabulate(rows, headers=["Metric", "Value"], tablefmt="github"), ""]
+    if bench.get("notes"):
+        out.append("**Notes:**")
+        out.extend(f"- {n}" for n in bench["notes"])
+        out.append("")
+    return "\n".join(out)
+
+
+def _render_profile_md(prof: dict[str, Any]) -> str:
+    if not prof:
+        return ""
+    out = ["## Memory profile", ""]
+    sys = prof.get("system") or {}
+    if sys:
+        sys_rows = [(k, v) for k, v in sys.items()]
+        out.append("### System")
+        out.append("")
+        out.append(tabulate(sys_rows, headers=["Field", "Value"], tablefmt="github"))
+        out.append("")
+    gpus = prof.get("gpu") or []
+    if gpus:
+        out.append("### GPU")
+        out.append("")
+        headers = sorted({k for g in gpus for k in g})
+        rows = [[g.get(h, "") for h in headers] for g in gpus]
+        out.append(tabulate(rows, headers=headers, tablefmt="github"))
+        out.append("")
+    return "\n".join(out)
+
+
+def render_markdown(payload: dict[str, Any]) -> str:
+    """Render *payload* as a Markdown report suitable for pasting on GitHub."""
+    header = [
+        f"# rocm-bench report ({payload.get('generated_at', '')})",
+        "",
+        f"_Generated by **{payload.get('tool')}** v{payload.get('tool_version') or 'dev'}_",
+        "",
+    ]
+    sections = [
+        _render_detection_md(payload.get("detection") or {}),
+        _render_benchmark_md(payload.get("benchmark") or {}),
+        _render_profile_md(payload.get("profile") or {}),
+    ]
+    body = "\n".join(s for s in sections if s)
+    return "\n".join(header) + body
+
+
+def render(payload: dict[str, Any], fmt: str = "json") -> str:
+    """Render *payload* in *fmt* — one of ``"json"`` or ``"markdown"``."""
+    fmt_norm = fmt.strip().lower()
+    if fmt_norm == "json":
+        return render_json(payload)
+    if fmt_norm in {"md", "markdown"}:
+        return render_markdown(payload)
+    raise ValueError(f"Unsupported report format: {fmt!r} (expected 'json' or 'markdown')")
